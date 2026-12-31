@@ -43,7 +43,10 @@ p.n{font-size:13px;color:var(--mu);margin:6px 0}
 #ai{font-size:13px;padding:9px 11px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);margin-bottom:12px;white-space:pre-line}
 #ai.bad{color:var(--chi)}#ai .x{color:var(--ac);font-size:13px;font-weight:600;text-decoration:underline}
 input.ai,select.ai{border-color:var(--ac)}input.un,select.un{border-color:var(--chi);border-style:dashed}
-#ov img{max-width:96%;max-height:90%}
+#ov img{max-width:96%;max-height:90%}#ov.many{overflow-y:auto;text-align:center;padding:12px 0}#ov.many img{max-height:none;margin-bottom:12px}
+#pvs{display:flex;flex-wrap:wrap;gap:8px;width:100%}#pvs:empty{display:none}#pvs div{position:relative}#pvs img{width:64px;height:64px}
+#pvs button{position:absolute;top:-6px;right:-6px;width:26px;height:26px;border:0;border-radius:50%;background:var(--tx);color:var(--bg);font-size:14px;line-height:1;padding:0}
+.th{position:relative;flex:none}.th b{position:absolute;right:-4px;top:-4px;min-width:18px;border-radius:9px;background:var(--ac);color:var(--card);font-size:11px;line-height:18px;text-align:center;pointer-events:none}
 </style></head><body>
 <main>
 <h1>💰 Thu chi vợ chồng</h1>
@@ -53,10 +56,10 @@ input.ai,select.ai{border-color:var(--ac)}input.un,select.un{border-color:var(--
  <div class="card">
   <div class="ph" style="flex-wrap:wrap;margin:0 0 12px">
    <input type="file" id="f" accept="image/*" capture="environment" hidden>
-   <input type="file" id="f2" accept="image/*" hidden>
+   <input type="file" id="f2" accept="image/*" multiple hidden>
    <button class="btn o" id="pb" style="margin:0;width:auto;padding:10px 14px">📷 Chụp hóa đơn</button>
    <button class="btn o" id="pb2" style="margin:0;width:auto;padding:10px 14px">🖼️ Chọn ảnh</button>
-   <img id="pv" hidden alt=""><button class="x" id="px" hidden style="margin:0">Bỏ ảnh</button></div>
+   <div id="pvs"></div><button class="x" id="px" hidden style="margin:0">Bỏ hết ảnh</button></div>
   <div id="ai" role="status" hidden><span id="at"></span> <button class="x" id="ar" type="button" hidden>Đọc lại</button></div>
   <div class="seg"><button id="bc" class="on chi">Chi</button><button id="bt" class="thu">Thu</button></div>
   <div class="row2"><div><label>Ngày</label><input id="d" inputmode="numeric" maxlength="8" placeholder="dd/mm/yy"></div>
@@ -117,27 +120,28 @@ input.ai,select.ai{border-color:var(--ac)}input.un,select.un{border-color:var(--
 <script>
 const PK='thuchi_books';let BK={from:9999,books:[]};try{BK=JSON.parse(localStorage.getItem(PK))||BK}catch(e){}
 const K='thuchi_v1',$=i=>document.getElementById(i);
-let S=[],type='chi',photo=null;
+let S=[],type='chi',photos=[];
+const MAXP=5,pics=e=>e.imgs||(e.img?[e.img]:[]); // khoản cũ lưu một ảnh ở e.img, khoản mới lưu ở e.imgs
 try{S=JSON.parse(localStorage.getItem(K)||'[]')}catch(e){}
 // Bộ nhớ đầy: bỏ bớt ảnh cũ nhất ĐÃ có trên Sheet khỏi điện thoại (ảnh trên Sheet vẫn còn), không bao giờ bỏ khoản.
 // ----- AI đọc hoá đơn rồi điền sẵn; ô nào người dùng đã tự sửa thì không ghi đè -----
-let scanNo=0,bigImg='',aiOn=false;const touched=new Set();
+let scanNo=0,aiOn=false;const touched=new Set();
 const FL={t:'Loại',d:'Ngày',a:'Số tiền',s:'Nguồn',dt:'Chi tiết',c:'Mục'};
 function aiSay(t,bad,retry){$('ai').hidden=!t;$('at').textContent=t;$('ai').className=bad?'bad':'';$('ar').hidden=!retry}
 function aiMark(){['d','a','s','dt','c'].forEach(k=>$(k).classList.remove('ai','un'))}
 let prev={};
 // trả các ô AI đã điền (mà người dùng chưa sửa) về như trước, để dữ liệu hóa đơn cũ không dính sang khoản sau
 function aiUndo(){for(const k in prev)if(!touched.has(k)){if(k=='t')setType(prev.t);else $(k).value=prev[k]}prev={};aiMark()}
-function aiReset(){scanNo++;bigImg='';aiSay('');aiUndo();touched.clear();aiOn=false;$('sv').textContent='Lưu khoản này'}
+function aiReset(){scanNo++;aiSay('');aiUndo();touched.clear();aiOn=false;$('sv').textContent='Lưu khoản này'}
 ['d','a','s','dt','c'].forEach(k=>['input','change'].forEach(v=>$(k).addEventListener(v,()=>{touched.add(k);$(k).classList.remove('ai','un')})));
-$('ar').onclick=()=>bigImg&&scan(bigImg);
-async function scan(img){
- bigImg=img;aiUndo();aiOn=false;$('sv').textContent='Lưu khoản này';
+$('ar').onclick=()=>photos.length&&scan();
+async function scan(){
+ aiUndo();aiOn=false;$('sv').textContent='Lưu khoản này';
  if(!cfg.u){aiSay('Muốn app tự đọc hóa đơn, hãy kết nối Google Sheet ở tab Xuất / Nhập.');return}
- if(!(BK.ver>=8)){aiSay('Muốn app tự đọc hóa đơn, Code.gs trên Google phải là bản 8 trở lên. Cập nhật xong bấm Đồng bộ rồi chọn lại ảnh.',true);return}
- const no=++scanNo;aiSay('🔎 Đang đọc hóa đơn… Bạn có thể nhập tay luôn, app không ghi đè ô bạn đã sửa.');
+ if(!(BK.ver>=11)){aiSay('Muốn app tự đọc hóa đơn và cộng nhiều ảnh, Code.gs trên Google phải là bản 11 trở lên. Cập nhật xong bấm Đồng bộ rồi chọn lại ảnh.',true);return}
+ const no=++scanNo;aiSay('🔎 Đang đọc '+(photos.length>1?photos.length+' ảnh':'hóa đơn')+'… Bạn có thể nhập tay luôn, app không ghi đè ô bạn đã sửa.');
  let r;
- try{const j=await callApi({action:'scan',img:img.split(',')[1],src:getSrc(),cat:getCat(),today:today()});if(!j.ok)throw Error(j.error||'lỗi');r=j.r}
+ try{const j=await callApi({action:'scan',imgs:photos.map(p=>p.big.split(',')[1]),src:getSrc(),cat:getCat(),today:today()});if(!j.ok)throw Error(j.error||'lỗi');r=j.r}
  catch(x){if(no===scanNo)aiSay('⚠️ Chưa đọc được hóa đơn: '+x.message+'. Bạn nhập tay được, ảnh vẫn được giữ. ',true,true);return}
  if(no!==scanNo)return; // đã lưu, bỏ ảnh hoặc chọn ảnh khác
  if(!r.ok){aiSay('Ảnh này không giống hóa đơn nên app không điền gì. ',true,true);return}
@@ -146,12 +150,13 @@ async function scan(img){
  set('d',r.d&&vd(r.d));set('a',r.a&&r.a.toLocaleString('vi-VN'));set('s',r.s);set('dt',r.dt);set('c',r.c);
  const chk=['a','d','s','c','dt'].filter(k=>!touched.has(k)&&(!r[k]||r.unsure.includes(k))).map(k=>FL[k]);
  let m='✨ Đã điền sẵn từ hóa đơn. Bạn kiểm tra rồi bấm Xác nhận.';
+ if(r.parts&&r.parts.length>1&&r.a)m+='\n🧮 '+r.parts.map((x,i)=>'Ảnh '+(i+1)+': '+(x===null?'không đọc được':x?x.toLocaleString('vi-VN'):'0 (cùng giao dịch với ảnh khác)')).join('\n     ')+'\n     Cộng: '+fmt(r.a);
  if(chk.length)m+='\n⚠️ Chưa đọc rõ, xem kỹ: '+chk.join(', ')+'.';
  if(r.cur)m+='\n⚠️ Hóa đơn tính bằng '+r.cur+', bạn tự nhập số tiền VND.';
  if(r.a&&S.some(e=>e.a==r.a&&e.d==(r.d||today())&&e.t==r.t))m+='\n⚠️ Đã có một khoản cùng ngày, cùng số tiền. Coi chừng nhập trùng.';
  aiOn=true;aiSay(m+' ',false,true);$('sv').textContent='✓ Xác nhận, đưa lên Sheet';
 }
-const persist=()=>{for(;;){try{localStorage.setItem(K,JSON.stringify(S));return true}catch(e){const o=S.filter(v=>v.img&&v.sy&&v.ir&&!v.iw).sort((a,b)=>a.d.localeCompare(b.d))[0];if(!o){alert('Bộ nhớ điện thoại đầy và còn ảnh chưa lên Sheet. Hãy đồng bộ hoặc xuất ZIP trước khi nhập tiếp.');return false}o.img=null}}};
+const persist=()=>{for(;;){try{localStorage.setItem(K,JSON.stringify(S));return true}catch(e){const o=S.filter(v=>pics(v).length&&v.sy&&v.ir&&!v.iw).sort((a,b)=>a.d.localeCompare(b.d))[0];if(!o){alert('Bộ nhớ điện thoại đầy và còn ảnh chưa lên Sheet. Hãy đồng bộ hoặc xuất ZIP trước khi nhập tiếp.');return false}o.img=null;delete o.imgs}}};
 const SRC=['Tiền mặt','VK','CK','ACB','VCB','VIB','MOMO','ZALOPAY','VIETTELPAY','VNPTPAY','VNPAY','MOCA','SHOPEE','TÚI THẦN TÀI'];
 const SK='thuchi_src';function getSrc(){if(BK.src&&BK.src.length)return BK.src;try{const a=JSON.parse(localStorage.getItem(SK));if(Array.isArray(a)&&a.length)return a}catch(e){}return['CK','VK']}
 function setSrc(a){localStorage.setItem(SK,JSON.stringify(a))}
@@ -187,19 +192,26 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.query
  [0,1,2].forEach(i=>$('v'+i).hidden=i!=b.dataset.v);if(b.dataset.v==1)render();scrollTo(0,0)});
 $('pb').onclick=()=>$('f').click();
 $('pb2').onclick=()=>$('f2').click();
-$('px').onclick=()=>{photo=null;aiReset();$('pv').hidden=true;$('px').hidden=true;$('f').value='';$('f2').value=''};
-$('f').onchange=$('f2').onchange=async e=>{const f=e.target.files[0];if(!f)return;
- const got=await new Promise(r=>{const i=new Image();i.onload=()=>{const mk=(m,q)=>{const s=Math.min(1,m/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(i.src);return c.toDataURL('image/jpeg',q)};
-  r({small:mk(900,.6),big:mk(1800,.8)})};i.onerror=()=>r(null);i.src=URL.createObjectURL(f)});
- e.target.value='';if(!got){alert('Không đọc được ảnh này. Hãy chọn ảnh JPG/PNG hoặc chụp lại.');return}
- photo=got.small;$('pv').src=photo;$('pv').hidden=false;$('px').hidden=false;scan(got.big)};
+function showPics(){$('pvs').innerHTML=photos.map((p,i)=>`<div><img src="${p.small}" alt="Ảnh ${i+1}"><button type="button" data-p="${i}" aria-label="Bỏ ảnh ${i+1}">✕</button></div>`).join('');$('px').hidden=photos.length<2;$('pb').textContent=photos.length?'📷 Chụp thêm':'📷 Chụp hóa đơn';$('pb2').textContent=photos.length?'🖼️ Chọn thêm':'🖼️ Chọn ảnh'}
+function clearPics(){photos=[];showPics()}
+$('px').onclick=()=>{aiReset();clearPics()};
+$('pvs').onclick=e=>{const i=e.target.dataset.p;if(i===undefined)return;photos.splice(+i,1);showPics();if(photos.length)scan();else aiReset()};
+const readPic=f=>new Promise(r=>{const i=new Image();i.onload=()=>{const mk=(m,q)=>{const s=Math.min(1,m/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)};
+  const o={small:mk(900,.6),big:mk(1800,.8)};URL.revokeObjectURL(i.src);r(o)};i.onerror=()=>r(null);i.src=URL.createObjectURL(f)}); // bản nét để AI đọc, bản nhỏ để lưu
+$('f').onchange=$('f2').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;
+ $('sv').disabled=true;let bad=0,dup=0,over=0;
+ for(const f of fs){if(photos.length>=MAXP){over++;continue}const p=await readPic(f);if(!p)bad++;else if(photos.some(q=>q.big===p.big))dup++;else photos.push(p)}
+ e.target.value='';$('sv').disabled=false;showPics();
+ const m=[];if(bad)m.push(bad+' ảnh không đọc được, hãy dùng ảnh JPG/PNG.');if(dup)m.push('Đã bỏ '+dup+' ảnh chọn trùng.');if(over)m.push('Mỗi khoản tối đa '+MAXP+' ảnh, đã bỏ '+over+' ảnh thừa.');
+ if(m.length)alert(m.join('\n'));
+ if(photos.length&&bad+dup+over<fs.length)scan()};
 $('a').oninput=e=>{const n=e.target.value.replace(/\D/g,'');e.target.value=n?(+n).toLocaleString('vi-VN'):''};
 $('sv').onclick=()=>{const a=+$('a').value.replace(/\D/g,''),s=$('s').value.trim();
  if(!a||!s){alert('Nhập số tiền và nguồn');return}
  const dp=pd($('d').value).split('-').map(Number),dd=new Date(dp[0],dp[1]-1,dp[2]);
  if(!/^\d{1,2}\/\d{1,2}\/(\d{2}|\d{4})$/.test($('d').value)||dd.getMonth()!=dp[1]-1||dd.getDate()!=dp[2]){alert('Ngày theo dạng dd/mm/yy, ví dụ 24/09/26');$('d').focus();return}
- S.push({id:Date.now(),t:type,d:pd($('d').value),s,dt:$('dt').value.trim(),a,c:$('c').value.trim(),img:photo});
- persist();lists();aiReset();['a','dt'].forEach(i=>$(i).value='');$('c').value='';photo=null;$('pv').hidden=true;$('px').hidden=true;$('f').value='';$('f2').value='';
+ S.push({id:Date.now(),t:type,d:pd($('d').value),s,dt:$('dt').value.trim(),a,c:$('c').value.trim(),img:null,imgs:photos.map(p=>p.small)});
+ persist();lists();aiReset();['a','dt'].forEach(i=>$(i).value='');$('c').value='';clearPics();
  fullSync();
  $('sv').textContent='✓ Đã lưu';setTimeout(()=>{if(!aiOn)$('sv').textContent='Lưu khoản này'},1200)};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -211,7 +223,7 @@ $('e1').onclick=()=>copy(table().map(r=>r.join('\t')).join('\n'),'Đã sao chép
 $('e2').onclick=()=>dl('thu-chi.csv',csv(table()));
 $('cg').onclick=()=>copy($('gs').textContent,'Đã sao chép đoạn code.');
 $('e3').onclick=async()=>{const R=rows(),r0=+$('r0').value||2,z=new JSZip(),list=[['Ngày','Tên file ảnh']];
- R.forEach((e,i)=>{const n=r0+i;if(e.img){const f='dong_'+n+'.jpg';z.file(f,e.img.split(',')[1],{base64:true});list.push([vd(e.d),f])}else list.push([vd(e.d),''])});
+ R.forEach((e,i)=>{const n=r0+i,P=pics(e);if(P.length)P.forEach((p,k)=>{const f='dong_'+n+(k?'_'+(k+1):'')+'.jpg';z.file(f,p.split(',')[1],{base64:true});list.push([vd(e.d),f])});else list.push([vd(e.d),''])});
  z.file('hinh-anh.csv',csv(list));dl('anh-bien-lai.zip',await z.generateAsync({type:'blob'}))};
 lists();
 </script>
@@ -242,8 +254,8 @@ async function callApi(body){
 }
 async function pushOne(e){
   try{
-    const j=await callApi({action:'push',id:String(e.id),t:e.t,d:e.d,s:e.s,dt:e.dt,a:e.a,c:e.c,img:e.img?e.img.split(',')[1]:''});
-    if(j.ok){e.sy=1;e.er='';e.iw=e.img?(j.ver>=5?(j.warn||''):'Code.gs trên Google chưa phải bản mới'):'';e.ir=j.imgRow||0}else e.er=j.error||'lỗi';
+    const j=await callApi({action:'push',id:String(e.id),t:e.t,d:e.d,s:e.s,dt:e.dt,a:e.a,c:e.c,img:pics(e).length?pics(e)[0].split(',')[1]:'',imgs:pics(e).map(p=>p.split(',')[1])});
+    if(j.ok){e.sy=1;e.er='';e.iw=pics(e).length?(j.ver<5||!j.ver||(j.ver<11&&pics(e).length>1)?'Code.gs trên Google là bản cũ, chưa nhận đủ ảnh':(j.warn||'')):'';e.ir=j.imgRow||0}else e.er=j.error||'lỗi';
     persist();render();
   }catch(x){e.er=x.message;persist();render();throw x}
 }
@@ -282,7 +294,7 @@ function merge(j){
   });
   persist();lists();render();
   const bad=S.filter(e=>!e.sy).length;
-  if(!(j.ver>=10))status('⚠️ Code.gs trên Google là bản cũ, chưa khớp với Sheet của bạn. Dán bản mới rồi Triển khai → Phiên bản mới.',true);
+  if(!(j.ver>=11))status('⚠️ Code.gs trên Google là bản cũ, chưa khớp với Sheet của bạn. Dán bản mới rồi Triển khai → Phiên bản mới.',true);
   else if(bad)status('⚠️ Còn '+bad+' khoản chưa lên Sheet, xem lý do ở Danh sách.',true);
   else status('Đồng bộ lúc '+new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})+' · '+S.length+' khoản'+(added?' · thêm '+added:'')+(updated?' · cập nhật '+updated:''));
 }
@@ -293,19 +305,19 @@ document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()
 function photoLine(e){
   if(!e.sy)return'';
   let h='';
-  if(e.img&&e.iw)h+=`<div class="s" style="color:var(--chi)">⚠️ Ảnh chưa lên: ${esc(e.iw)}</div>`;
+  if(pics(e).length&&e.iw)h+=`<div class="s" style="color:var(--chi)">⚠️ Ảnh chưa lên: ${esc(e.iw)}</div>`;
   else if(e.ir)h+=`<div class="s">📎 ${imgLink(e)?`<a href="${esc(imgLink(e))}" target="_blank" rel="noopener" style="color:var(--ac)">Xem ảnh trong Sheet</a>`:'Ảnh ở tab hình ảnh, dòng '+e.ir}</div>`;
-  if(e.img&&!e.ir)h+=`<button class="x" data-r="${esc(e.id)}" style="margin-right:12px">Gửi lại ảnh</button>`;
+  if(pics(e).length&&(e.iw||!e.ir))h+=`<button class="x" data-r="${esc(e.id)}" style="margin-right:12px">Gửi lại ảnh</button>`;
   return h;
 }
 function render(){const L=periods();$('pw').hidden=L.length<2;$('py').innerHTML=L.map(([k,n])=>`<option value="${k}"${k===curP()?' selected':''}>${esc(n)}</option>`).join('');
  const R=rows();let c=0,t=0;R.forEach(e=>e.t=='chi'?c+=e.a:t+=e.a);
  $('tc').textContent=fmt(c);$('tt').textContent=fmt(t);$('tr').textContent=fmt(t-c);
- $('ls2').innerHTML=R.length?[...R].reverse().map(e=>`<div class="it">${e.img?`<img src="${e.img}" data-i="${esc(e.id)}" alt="Ảnh biên lai">`:''}<div class="m"><div class="d">${esc(e.dt||'(không ghi chú)')}</div><div class="s">${vd(e.d)} · ${esc(e.s)}${e.c?' · '+esc(e.c):''}</div><div class="s">${e.sy?'✅ đã lên Sheet':'⏳ chưa lên Sheet'+(e.er?' ('+esc(e.er)+')':'')}</div>${photoLine(e)}<button class="x" data-x="${esc(e.id)}">Xoá</button></div><div class="a ${e.t}">${e.t=='chi'?'−':'+'}${fmt(e.a)}<div class="s">${esc(e.s)} còn ${fmt(e.bal)}</div></div></div>`).join(''):'<p class="n">Chưa có khoản nào trong sổ này.</p>'}
+ $('ls2').innerHTML=R.length?[...R].reverse().map(e=>`<div class="it">${pics(e).length?`<div class="th"><img src="${pics(e)[0]}" data-i="${esc(e.id)}" alt="Ảnh biên lai">${pics(e).length>1?`<b>${pics(e).length}</b>`:''}</div>`:''}<div class="m"><div class="d">${esc(e.dt||'(không ghi chú)')}</div><div class="s">${vd(e.d)} · ${esc(e.s)}${e.c?' · '+esc(e.c):''}</div><div class="s">${e.sy?'✅ đã lên Sheet':'⏳ chưa lên Sheet'+(e.er?' ('+esc(e.er)+')':'')}</div>${photoLine(e)}<button class="x" data-x="${esc(e.id)}">Xoá</button></div><div class="a ${e.t}">${e.t=='chi'?'−':'+'}${fmt(e.a)}<div class="s">${esc(e.s)} còn ${fmt(e.bal)}</div></div></div>`).join(''):'<p class="n">Chưa có khoản nào trong sổ này.</p>'}
 
 $('ls2').onclick=e=>{
   const x=e.target.dataset;
-  if(x.i){$('ov').querySelector('img').src=S.find(v=>v.id==x.i).img;$('ov').style.display='flex';return}
+  if(x.i){const P=pics(S.find(v=>v.id==x.i));$('ov').innerHTML=P.map((p,i)=>`<img src="${p}" alt="Ảnh ${i+1}">`).join('');$('ov').className=P.length>1?'many':'';$('ov').scrollTop=0;$('ov').style.display=P.length>1?'block':'flex';return}
   if(x.r){const it=S.find(v=>v.id==x.r);if(it){it.sy=0;it.er='';persist();render();fullSync()}return}
   if(x.x){
     if(!confirm('Xoá khoản này? Nếu đã lên Sheet, khoản đó cũng sẽ được xoá trên Sheet.'))return;
